@@ -5,45 +5,63 @@ import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 
 export const uploadResume = async (req, res) => {
   try {
-    if (!req.file) {
-      return res.status(400).json({ message: "No file uploaded" });
+
+    let fileText = "";
+    let pastedText = "";
+    let fileUrl = null;
+
+    // 🔹 If file uploaded → extract text
+    if (req.file) {
+
+      const uint8Array = new Uint8Array(req.file.buffer);
+      const loadingTask = pdfjsLib.getDocument({ data: uint8Array });
+      const pdf = await loadingTask.promise;
+
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        const strings = content.items.map(item => item.str);
+        fileText += strings.join(" ") + " ";
+      }
+
+      // Upload file to Cloudinary
+      const uploadStream = () =>
+        new Promise((resolve, reject) => {
+          const stream = cloudinary.uploader.upload_stream(
+            { folder: "resumes", resource_type: "raw" },
+            (error, result) => {
+              if (result) resolve(result);
+              else reject(error);
+            }
+          );
+
+          streamifier.createReadStream(req.file.buffer).pipe(stream);
+        });
+
+      const cloudResult = await uploadStream();
+      fileUrl = cloudResult.secure_url;
     }
 
-    const uint8Array = new Uint8Array(req.file.buffer);
-
-    const loadingTask = pdfjsLib.getDocument({ data: uint8Array });
-    const pdf = await loadingTask.promise;
-
-    let extractedText = "";
-
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const content = await page.getTextContent();
-
-      const strings = content.items.map(item => item.str);
-      extractedText += strings.join(" ") + " ";
+    // 🔹 If user pasted text
+    if (req.body.resumeText && req.body.resumeText.trim()) {
+      pastedText = req.body.resumeText.trim();
     }
 
-    const uploadStream = () =>
-      new Promise((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          { folder: "resumes", resource_type: "raw" },
-          (error, result) => {
-            if (result) resolve(result);
-            else reject(error);
-          }
-        );
+    // 🔹 If neither provided
+    if (!fileText && !pastedText) {
+      return res.status(400).json({ message: "No resume provided" });
+    }
 
-        streamifier.createReadStream(req.file.buffer).pipe(stream);
-      });
-
-    const cloudResult = await uploadStream();
+    const combinedText = (fileText + " " + pastedText).trim();
 
     const resume = await Resume.create({
       user: req.user._id,
       title: req.body.title || "Untitled Resume",
-      fileUrl: cloudResult.secure_url,
-      resumeText: extractedText
+      fileUrl,
+      fileText,
+      pastedText,
+      combinedText,
+      preferences: req.body.preferences
     });
 
     res.status(201).json({

@@ -6,13 +6,26 @@ const resumeSchema = new mongoose.Schema({
     ref: "User",
     required: true
   },
+
   title: String,
+
+  // File storage
   fileUrl: String,
-  resumeText: String,
+  fileText: String,        // Extracted from PDF
+
+  // Manual input
+  pastedText: String,      // Text user typed
+
+  // Combined (for AI/search processing)
+  combinedText: String,
+
+  preferences: String,
+
   isPrimary: {
     type: Boolean,
     default: false
   }
+
 }, { timestamps: true });
 
 export default mongoose.model("Resume", resumeSchema);
